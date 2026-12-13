@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>欲しさ × 支払意思 マッピングツール</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2canvas for PNG export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    :root {
+      --font-gothic: "Yu Gothic", "游ゴシック", YuGothic, "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: var(--font-gothic);
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #f3f4f6;
+      color: #1f2937;
+      overflow-x: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 縦書き設定（文字が上下反転せず上から下に正しく読める向き） */
+    .vertical-text {
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      letter-spacing: 0.08em;
+      line-height: 1.2;
+    }
+
+    /* ホワイトボード風のドット方眼背景 */
+    .whiteboard-grid {
+      background-color: #ffffff;
+      background-image: 
+        linear-gradient(to right, rgba(226, 232, 240, 0.55) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(226, 232, 240, 0.55) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    /* 付箋風カードスタイル */
+    .sticky-card {
+      font-size: 16px;
+      line-height: 1.45;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.08);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      transition: box-shadow 0.15s ease, transform 0.1s ease;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .sticky-card:hover {
+      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18), 0 2px 4px rgba(15, 23, 42, 0.1);
+    }
+
+    .sticky-card.is-dragging {
+      cursor: grabbing;
+      box-shadow: 0 14px 28px rgba(15, 23, 42, 0.25), 0 6px 10px rgba(15, 23, 42, 0.16);
+      transform: scale(1.03) rotate(0.8deg);
+      transition: none;
+    }
+
+    /* マッピングエリア内の配置済みカード */
+    .mapped-card {
+      position: absolute;
+      width: 220px;
+      max-width: 240px;
+      padding: 10px 12px;
+    }
+
+    /* カスタムスクロールバー */
+    .sidebar-scroll::-webkit-scrollbar {
+      width: 7px;
+    }
+    .sidebar-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 4px;
+    }
+    .sidebar-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    .sidebar-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* トースト通知アニメーション */
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .toast-enter {
+      animation: fadeSlideUp 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ヘッダーバー -->
+  <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-3 h-7 bg-slate-700 rounded-sm"></div>
+      <h1 class="text-[20px] font-bold text-slate-800 tracking-tight">
+        お金を払ってでも欲しいこと・ものは？
+      </h1>
+    </div>
+
+    <div class="flex items-center gap-2.5 flex-wrap">
+      <button
+        id="btn-export-png"
+        type="button"
+        class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-white text-sm font-bold px-4 py-2 rounded-lg shadow-sm transition cursor-pointer"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        PNG画像として保存
+      </button>
+
+      <button
+        id="btn-reset"
+        type="button"
+        class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 active:bg-slate-200 text-slate-700 border border-slate-300 text-sm font-bold px-4 py-2 rounded-lg shadow-sm transition cursor-pointer"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        初期状態に戻す
+      </button>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ（左：カード一覧 / 右：マッピングエリア） -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+    
+    <!-- A. カード一覧エリア（サイドバー） -->
+    <aside class="w-full lg:w-[360px] xl:w-[390px] bg-slate-100 border-b lg:border-b-0 lg:border-r border-slate-300 flex flex-col shrink-0 max-h-[45vh] lg:max-h-[calc(100vh-58px)]">
+      
+      <!-- 新規カード追加フォーム -->
+      <div class="p-3.5 bg-white border-b border-slate-200 shadow-xs">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-500 tracking-wider">新しい付箋を追加</span>
+          <span id="unmapped-count" class="text-xs font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">未配置: 0枚</span>
+        </div>
+
+        <form id="add-card-form" class="flex flex-col gap-2">
+          <div class="flex gap-2">
+            <select
+              id="new-card-genre"
+              aria-label="ジャンル選択"
+              class="bg-slate-50 border border-slate-300 text-slate-800 text-sm font-bold rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-slate-400 shrink-0"
+            >
+              <option value="宿泊">宿泊</option>
+              <option value="創造">創造</option>
+              <option value="活動">活動</option>
+              <option value="遊び" selected>遊び</option>
+              <option value="子ども">子ども</option>
+              <option value="交流">交流</option>
+              <option value="図書">図書</option>
+            </select>
+
+            <input
+              id="new-card-text"
+              type="text"
+              placeholder="ほしいもの・やりたいことを入力..."
+              class="flex-1 min-w-0 bg-slate-50 border border-slate-300 text-slate-800 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-400"
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            class="w-full bg-slate-700 hover:bg-slate-600 active:bg-slate-800 text-white text-sm font-bold py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
+          >
+            <span>＋ カードを追加（一覧の最上部へ）</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- ジャンル凡例バー -->
+      <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-1.5 items-center text-[11px] font-bold text-slate-600">
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300/60" style="background-color:#d9eef0;">宿泊</span>
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300/60" style="background-color:#f0f3d5;">創造</span>
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300/60" style="background-color:#e6f0d2;">活動</span>
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300/60" style="background-color:#d4e6dc;">遊び</span>
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300/60" style="background-color:#d4e6dc;">子ども</span>
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300/60" style="background-color:#fcefca;">交流</span>
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300/60" style="background-color:#d8ebd0;">図書</span>
+      </div>
+
+      <!-- カード一覧リスト -->
+      <div id="card-list-container" class="flex-1 overflow-y-auto p-3.5 space-y-2.5 sidebar-scroll">
+        <!-- JSで動的にカードを描画 -->
+      </div>
+    </aside>
+
+    <!-- B. マッピングエリア（広く確保） -->
+    <section class="flex-1 bg-slate-200/70 p-2 sm:p-4 flex flex-col min-h-[540px] lg:h-[calc(100vh-58px)] overflow-hidden">
+      <!-- PNG書き出し対象コンテナ -->
+      <div
+        id="export-capture-area"
+        class="flex-1 bg-white rounded-xl shadow-md border border-slate-300 relative flex flex-col overflow-hidden"
+      >
+        <!-- マッピング全体のグリッドレイアウト（左軸ラベル領域 ＋ キャンバス領域 / 下軸ラベル領域） -->
+        <div class="flex-1 grid grid-cols-[96px_1fr] sm:grid-cols-[112px_1fr] grid-rows-[1fr_76px] sm:grid-rows-[1fr_84px] w-full h-full">
+          
+          <!-- 1. 左側：縦軸ラベル専用領域（カードと絶対に重ならない独立エリア） -->
+          <div class="bg-slate-50/90 border-r-[3px] border-slate-800 relative flex flex-col justify-between items-end pr-2.5 sm:pr-3.5 py-4 select-none">
+            <!-- 縦軸上矢印装飾 -->
+            <div class="absolute -top-0.5 -right-[9px] text-slate-800 pointer-events-none leading-none">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M8 0L15 12H1L8 0Z" />
+              </svg>
+            </div>
+
+            <!-- 上端：すごく欲しい（縦書き・20px・太字） -->
+            <div class="vertical-text text-[20px] font-bold text-slate-800 pt-1">
+              すごく欲しい
+            </div>
+
+            <!-- 中央左側：欲しさの度合い（縦書き・20px・太字） -->
+            <div class="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 vertical-text text-[20px] font-bold text-slate-700">
+              欲しさの度合い
+            </div>
+
+            <!-- 下端：まあまあ欲しい（縦書き・20px・太字） -->
+            <div class="vertical-text text-[20px] font-bold text-slate-800 pb-1">
+              まあまあ欲しい
+            </div>
+          </div>
+
+          <!-- 2. 右上：実際のカード配置キャンバス領域 -->
+          <div
+            id="mapping-canvas"
+            class="relative whiteboard-grid w-full h-full overflow-hidden border-b-[3px] border-slate-800"
+          >
+            <!-- 中央十字の補助線（目安） -->
+            <div class="absolute inset-y-0 left-1/2 border-l border-dashed border-slate-300 pointer-events-none"></div>
+            <div class="absolute inset-x-0 top-1/2 border-t border-dashed border-slate-300 pointer-events-none"></div>
+
+            <!-- 右軸矢印装飾 -->
+            <div class="absolute -bottom-[9px] -right-0.5 text-slate-800 pointer-events-none leading-none z-10">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M16 8L4 1V15L16 8Z" />
+              </svg>
+            </div>
+
+            <!-- ガイドメッセージ（配置カードが0枚のとき表示） -->
+            <div
+              id="canvas-empty-hint"
+              class="absolute inset-0 flex items-center justify-center pointer-events-none p-4"
+            >
+              <div class="bg-white/85 backdrop-blur-xs border border-slate-200 rounded-xl px-5 py-3.5 text-center shadow-xs">
+                <p class="text-slate-600 font-bold text-sm sm:text-base">
+                  左の一覧からカードをドラッグ＆ドロップして自由に配置してください
+                </p>
+                <p class="text-slate-400 text-xs mt-1">
+                  （「配置」ボタンをクリックしてもボードに追加できます）
+                </p>
+              </div>
+            </div>
+
+            <!-- 配置済みカードがここに描画される -->
+          </div>
+
+          <!-- 3. 左下：原点コーナー余白 -->
+          <div class="bg-slate-50/90 flex items-start justify-end pr-2 pt-1.5 select-none">
+            <span class="text-xs font-bold text-slate-400">原点</span>
+          </div>
+
+          <!-- 4. 右下：横軸ラベル専用領域（カードと絶対に重ならない独立エリア） -->
+          <div class="bg-slate-50/90 relative flex items-start justify-between px-3 sm:px-5 pt-2 select-none">
+            <!-- 左端：「0円」改行して「あまり払えない」 -->
+            <div class="text-left font-bold text-slate-800 leading-snug text-sm sm:text-base">
+              <div>0円</div>
+              <div>あまり払えない</div>
+            </div>
+
+            <!-- 中央下部：「払える金額」 -->
+            <div class="self-end pb-1.5 font-bold text-slate-700 text-base sm:text-lg">
+              払える金額
+            </div>
+
+            <!-- 右端：「3000円」改行して「ある程度払ってもよい」 -->
+            <div class="text-right font-bold text-slate-800 leading-snug text-sm sm:text-base">
+              <div>3000円</div>
+              <div>ある程度払ってもよい</div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 編集用モーダル（カスタムUI・alert/confirm不使用） -->
+  <div
+    id="edit-modal"
+    class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] hidden items-center justify-center p-4 z-[9999]"
+  >
+    <div class="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md p-5">
+      <h2 class="text-lg font-bold text-slate-800 mb-3">カードの内容を編集</h2>
+      <form id="edit-card-form" class="space-y-3.5">
+        <input type="hidden" id="edit-card-id" />
+        <div>
+          <label for="edit-card-genre" class="block text-xs font-bold text-slate-600 mb-1">ジャンル</label>
+          <select
+            id="edit-card-genre"
+            class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-sm font-bold rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-400"
+          >
+            <option value="宿泊">宿泊</option>
+            <option value="創造">創造</option>
+            <option value="活動">活動</option>
+            <option value="遊び">遊び</option>
+            <option value="子ども">子ども</option>
+            <option value="交流">交流</option>
+            <option value="図書">図書</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="edit-card-text" class="block text-xs font-bold text-slate-600 mb-1">内容</label>
+          <textarea
+            id="edit-card-text"
+            rows="3"
+            class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-base rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-400"
+            required
+          ></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            id="btn-cancel-edit"
+            class="px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+          >
+            キャンセル
+          </button>
+          <button
+            type="submit"
+            class="px-4 py-2 text-sm font-bold text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition cursor-pointer"
+          >
+            保存する
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- フィードバック用トースト通知コンテナ -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * 欲しさ × 支払意思 マッピングツール メインスクリプト
+     */
+    (function () {
+      const STORAGE_KEY = 'desire_wtp_mapping_cards_v1';
+
+      // ジャンルごとのカラー定義
+      const GENRE_COLORS = {
+        '宿泊': '#d9eef0',
+        '創造': '#f0f3d5',
+        '活動': '#e6f0d2',
+        '遊び': '#d4e6dc',
+        '子ども': '#d4e6dc',
+        '交流': '#fcefca',
+        '図書': '#d8ebd0'
+      };
+
+      // 初期サンプルデータ
+      const INITIAL_SAMPLES = [
+        // 【宿泊】
+        { genre: '宿泊', text: '帰省のときに泊まれる場所' },
+        // 【創造】
+        { genre: '創造', text: 'シェア工房' },
+        { genre: '創造', text: '陶芸がおもいっきりできる' },
+        // 【活動】
+        { genre: '活動', text: '料理教室（魚のさばき方教えてくれる）' },
+        { genre: '活動', text: '食堂やカフェにチャレンジできる' },
+        { genre: '活動', text: 'シェアキッチン' },
+        { genre: '活動', text: 'シェア農園＋古民家で販売・食事会' },
+        // 【遊び】
+        { genre: '遊び', text: 'ヨガ、運動教室' },
+        { genre: '遊び', text: '犬・猫とあそべる' },
+        { genre: '遊び', text: 'ひまな時行ける' },
+        { genre: '遊び', text: 'だんらん' },
+        { genre: '遊び', text: '昼寝ができるハンモック' },
+        { genre: '遊び', text: 'おじいちゃんおばあちゃんのたまり場' },
+        // 【子ども】
+        { genre: '子ども', text: '子どもが宿題できる' },
+        { genre: '子ども', text: '子どもが親が帰るまでいる学童' },
+        // 【交流】
+        { genre: '交流', text: '花火鑑賞' },
+        { genre: '交流', text: '大型スクリーンで映画が見られる' },
+        { genre: '交流', text: '老人の健康かたれる場' },
+        { genre: '交流', text: 'おかあさんが悩み（ぐち）をゆっくりいえる語り場' },
+        { genre: '交流', text: 'お茶（コーヒー）が飲める' },
+        // 【図書】
+        { genre: '図書', text: '郷土史がわかる' },
+        { genre: '図書', text: '本が読める' }
+      ];
+
+      // アプリケーション状態
+      let cards = [];
+      let topZIndex = 10;
+
+      // DOM要素の参照
+      const cardListContainer = document.getElementById('card-list-container');
+      const mappingCanvas = document.getElementById('mapping-canvas');
+      const canvasEmptyHint = document.getElementById('canvas-empty-hint');
+      const unmappedCountEl = document.getElementById('unmapped-count');
+      const addCardForm = document.getElementById('add-card-form');
+      const newCardGenreSelect = document.getElementById('new-card-genre');
+      const newCardTextInput = document.getElementById('new-card-text');
+      const btnReset = document.getElementById('btn-reset');
+      const btnExportPng = document.getElementById('btn-export-png');
+
+      // 編集モーダル関連
+      const editModal = document.getElementById('edit-modal');
+      const editCardForm = document.getElementById('edit-card-form');
+      const editCardIdInput = document.getElementById('edit-card-id');
+      const editCardGenreSelect = document.getElementById('edit-card-genre');
+      const editCardTextInput = document.getElementById('edit-card-text');
+      const btnCancelEdit = document.getElementById('btn-cancel-edit');
+
+      /**
+       * トースト通知を表示
+       */
+      function showToast(message) {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        toast.className = 'toast-enter bg-slate-800 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-lg shadow-lg';
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => toast.remove(), 250);
+        }, 2200);
+      }
+
+      /**
+       * ユニークID生成
+       */
+      function generateId() {
+        return 'card_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+      }
+
+      /**
+       * 初期サンプルデータからカード配列を生成
+       */
+      function createDefaultCards() {
+        return INITIAL_SAMPLES.map((item, idx) => ({
+          id: 'init_' + idx + '_' + Math.random().toString(36).substring(2, 5),
+          genre: item.genre,
+          text: item.text,
+          mapped: false,
+          xRatio: 0.5, // キャンバス幅に対する相対位置 (0.0 ~ 1.0)
+          yRatio: 0.5, // キャンバス高さに対する相対位置 (0.0 ~ 1.0)
+          zIndex: idx + 1
+        }));
+      }
+
+      /**
+       * LocalStorageへの保存
+       */
+      function saveToStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+        } catch (err) {
+          console.error('LocalStorage save failed:', err);
+        }
+      }
+
+      /**
+       * LocalStorageからの読み込み
+       */
+      function loadFromStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              cards = parsed;
+              topZIndex = cards.reduce((max, c) => Math.max(max, c.zIndex || 1), 10);
+              return;
+            }
+          }
+        } catch (err) {
+          console.error('LocalStorage load failed:', err);
+        }
+        cards = createDefaultCards();
+        saveToStorage();
+      }
+
+      /**
+       * HTMLエスケープ
+       */
+      function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+      }
+
+      /**
+       * 画面全体の再描画（一覧エリア＆マッピングエリア）
+       */
+      function renderAll() {
+        renderSidebarList();
+        renderMappingCanvas();
+      }
+
+      /**
+       * A. 左側カード一覧エリアの描画
+       */
+      function renderSidebarList() {
+        const unmappedCards = cards.filter(c => !c.mapped);
+        unmappedCountEl.textContent = `未配置: ${unmappedCards.length}枚`;
+        cardListContainer.innerHTML = '';
+
+        if (unmappedCards.length === 0) {
+          const emptyMsg = document.createElement('div');
+          emptyMsg.className = 'text-center py-8 px-4 text-slate-400 text-sm font-bold';
+          emptyMsg.innerHTML = 'すべてのカードがマッピングエリアに配置されています。<br><span class="text-xs font-normal mt-1 inline-block">上のフォームから新しいカードを追加できます。</span>';
+          cardListContainer.appendChild(emptyMsg);
+          return;
+        }
+
+        unmappedCards.forEach(card => {
+          const bgColor = GENRE_COLORS[card.genre] || '#f1f5f9';
+          const el = document.createElement('div');
+          el.className = 'sticky-card p-3 flex flex-col gap-2 relative';
+          el.style.backgroundColor = bgColor;
+          el.dataset.cardId = card.id;
+
+          el.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <span class="inline-block text-[11px] font-bold px-2 py-0.5 rounded bg-white/75 text-slate-700 border border-slate-900/10 shrink-0">
+                ${escapeHtml(card.genre)}
+              </span>
+              <div class="flex items-center gap-1 shrink-0" data-no-drag="true">
+                <button
+                  type="button"
+                  data-action="place"
+                  title="マッピングエリアへ配置"
+                  class="text-xs font-bold px-2 py-1 rounded bg-slate-800/85 hover:bg-slate-900 text-white transition cursor-pointer"
+                >
+                  配置
+                </button>
+                <button
+                  type="button"
+                  data-action="edit"
+                  title="内容を編集"
+                  class="text-xs font-bold px-2 py-1 rounded bg-white/80 hover:bg-white text-slate-700 border border-slate-300/80 transition cursor-pointer"
+                >
+                  編集
+                </button>
+                <button
+                  type="button"
+                  data-action="delete"
+                  title="削除"
+                  class="text-xs font-bold px-2 py-1 rounded bg-white/80 hover:bg-red-50 text-red-600 border border-slate-300/80 transition cursor-pointer"
+                >
+                  削除
+                </button>
+              </div>
+            </div>
+            <div class="text-[16px] font-medium text-slate-800 break-words leading-snug">
+              ${escapeHtml(card.text)}
+            </div>
+          `;
+
+          // ボタンイベント
+          el.querySelector('[data-action="place"]').addEventListener('click', () => {
+            placeCardInCenter(card.id);
+          });
+          el.querySelector('[data-action="edit"]').addEventListener('click', () => {
+            openEditModal(card.id);
+          });
+          el.querySelector('[data-action="delete"]').addEventListener('click', () => {
+            deleteCard(card.id);
+          });
+
+          // カスタムポインタードラッグ開始
+          el.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('[data-no-drag="true"]')) return;
+            startPointerDrag(e, card, 'sidebar', el);
+          });
+
+          cardListContainer.appendChild(el);
+        });
+      }
+
+      /**
+       * B. マッピングエリアの描画
+       */
+      function renderMappingCanvas() {
+        // 既存の配置済みカードDOMを削除
+        mappingCanvas.querySelectorAll('.mapped-card').forEach(node => node.remove());
+
+        const mappedCards = cards.filter(c => c.mapped);
+        canvasEmptyHint.style.display = mappedCards.length === 0 ? 'flex' : 'none';
+
+        const canvasRect = mappingCanvas.getBoundingClientRect();
+        const canvasW = canvasRect.width || mappingCanvas.clientWidth || 800;
+        const canvasH = canvasRect.height || mappingCanvas.clientHeight || 500;
+
+        mappedCards.forEach(card => {
+          const bgColor = GENRE_COLORS[card.genre] || '#f1f5f9';
+          const el = document.createElement('div');
+          el.className = 'sticky-card mapped-card flex flex-col gap-1.5';
+          el.style.backgroundColor = bgColor;
+          el.style.zIndex = card.zIndex || 10;
+          el.dataset.cardId = card.id;
+
+          el.innerHTML = `
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="inline-block text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/75 text-slate-700 border border-slate-900/10 shrink-0">
+                ${escapeHtml(card.genre)}
+              </span>
+              <div class="flex items-center gap-1 shrink-0" data-no-drag="true">
+                <button
+                  type="button"
+                  data-action="edit"
+                  class="text-[11px] font-bold px-2 py-0.5 rounded bg-white/85 hover:bg-white text-slate-700 border border-slate-300/80 transition cursor-pointer"
+                >
+                  内容編集
+                </button>
+                <button
+                  type="button"
+                  data-action="unmap"
+                  class="text-[11px] font-bold px-2 py-0.5 rounded bg-white/85 hover:bg-amber-50 text-slate-700 border border-slate-300/80 transition cursor-pointer"
+                >
+                  一覧に戻す
+                </button>
+              </div>
+            </div>
+            <div class="text-[16px] font-medium text-slate-800 break-words leading-snug">
+              ${escapeHtml(card.text)}
+            </div>
+          `;
+
+          // ボタン操作（要件通り：「内容編集」「カードを一覧に戻す」のみ）
+          el.querySelector('[data-action="edit"]').addEventListener('click', () => {
+            openEditModal(card.id);
+          });
+          el.querySelector('[data-action="unmap"]').addEventListener('click', () => {
+            unmapCard(card.id);
+          });
+
+          // カスタムポインタードラッグ開始
+          el.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('[data-no-drag="true"]')) return;
+            startPointerDrag(e, card, 'canvas', el);
+          });
+
+          mappingCanvas.appendChild(el);
+
+          // 要素の実サイズ取得後に座標をクランプして適用
+          const cardW = el.offsetWidth || 220;
+          const cardH = el.offsetHeight || 84;
+          const maxLeft = Math.max(0, canvasW - cardW);
+          const maxTop = Math.max(0, canvasH - cardH);
+
+          const leftPx = Math.min(Math.max(0, card.xRatio * canvasW), maxLeft);
+          const topPx = Math.min(Math.max(0, card.yRatio * canvasH), maxTop);
+
+          el.style.left = `${leftPx}px`;
+          el.style.top = `${topPx}px`;
+        });
+      }
+
+      /**
+       * ポインターイベントによるスムーズなドラッグ＆ドロップ実装
+       * ドラッグ中もカードそのものが画面最前面でカーソルに追従する
+       */
+      function startPointerDrag(downEvent, card, sourceType, sourceEl) {
+        if (downEvent.button !== 0 && downEvent.pointerType === 'mouse') return;
+        downEvent.preventDefault();
+
+        const startX = downEvent.clientX;
+        const startY = downEvent.clientY;
+        const elRect = sourceEl.getBoundingClientRect();
+        const offsetX = startX - elRect.left;
+        const offsetY = startY - elRect.top;
+
+        // 最前面Z-Indexを更新
+        topZIndex += 1;
+        card.zIndex = topZIndex;
+        if (sourceType === 'canvas') {
+          sourceEl.style.zIndex = card.zIndex;
+        }
+
+        let isDraggingMoved = false;
+        let floatingEl = null;
+
+        function createFloatingClone() {
+          const clone = document.createElement('div');
+          clone.className = 'sticky-card mapped-card is-dragging flex flex-col gap-1.5';
+          clone.style.backgroundColor = GENRE_COLORS[card.genre] || '#f1f5f9';
+          clone.style.position = 'fixed';
+          clone.style.left = `${elRect.left}px`;
+          clone.style.top = `${elRect.top}px`;
+          clone.style.width = `${sourceType === 'canvas' ? elRect.width : 220}px`;
+          clone.style.zIndex = '10000';
+          clone.style.pointerEvents = 'none';
+
+          clone.innerHTML = `
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="inline-block text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/75 text-slate-700 border border-slate-900/10">
+                ${escapeHtml(card.genre)}
+              </span>
+            </div>
+            <div class="text-[16px] font-medium text-slate-800 break-words leading-snug">
+              ${escapeHtml(card.text)}
+            </div>
+          `;
+          document.body.appendChild(clone);
+          return clone;
+        }
+
+        function onPointerMove(moveEvent) {
+          const dx = moveEvent.clientX - startX;
+          const dy = moveEvent.clientY - startY;
+
+          if (!isDraggingMoved && Math.hypot(dx, dy) > 4) {
+            isDraggingMoved = true;
+            floatingEl = createFloatingClone();
+            sourceEl.style.opacity = '0.35';
+          }
+
+          if (isDraggingMoved && floatingEl) {
+            floatingEl.style.left = `${moveEvent.clientX - offsetX}px`;
+            floatingEl.style.top = `${moveEvent.clientY - offsetY}px`;
+          }
+        }
+
+        function onPointerUp(upEvent) {
+          window.removeEventListener('pointermove', onPointerMove);
+          window.removeEventListener('pointerup', onPointerUp);
+          window.removeEventListener('pointercancel', onPointerUp);
+
+          if (floatingEl) {
+            floatingEl.remove();
+            floatingEl = null;
+          }
+          sourceEl.style.opacity = '1';
+
+          if (!isDraggingMoved) {
+            // ドラッグ移動していない場合はz-index更新のみ保存
+            saveToStorage();
+            return;
+          }
+
+          const canvasRect = mappingCanvas.getBoundingClientRect();
+          const dropCenterX = upEvent.clientX;
+          const dropCenterY = upEvent.clientY;
+
+          // マッピングキャンバス領域内にドロップされたか判定
+          const isInsideCanvas =
+            dropCenterX >= canvasRect.left &&
+            dropCenterX <= canvasRect.right &&
+            dropCenterY >= canvasRect.top &&
+            dropCenterY <= canvasRect.bottom;
+
+          if (isInsideCanvas) {
+            const cardW = 220;
+            const cardH = sourceEl.offsetHeight || 84;
+            const rawLeft = upEvent.clientX - offsetX - canvasRect.left;
+            const rawTop = upEvent.clientY - offsetY - canvasRect.top;
+
+            const maxLeft = Math.max(0, canvasRect.width - cardW);
+            const maxTop = Math.max(0, canvasRect.height - cardH);
+
+            const clampedLeft = Math.min(Math.max(0, rawLeft), maxLeft);
+            const clampedTop = Math.min(Math.max(0, rawTop), maxTop);
+
+            card.mapped = true;
+            card.xRatio = canvasRect.width > 0 ? clampedLeft / canvasRect.width : 0.5;
+            card.yRatio = canvasRect.height > 0 ? clampedTop / canvasRect.height : 0.5;
+            card.zIndex = topZIndex;
+
+            saveToStorage();
+            renderAll();
+          } else {
+            // キャンバス外（左サイドバー等）にドロップした場合は一覧に戻す
+            if (sourceType === 'canvas') {
+              const sidebarRect = cardListContainer.getBoundingClientRect();
+              const isOverSidebar =
+                dropCenterX >= sidebarRect.left &&
+                dropCenterX <= sidebarRect.right &&
+                dropCenterY >= sidebarRect.top &&
+                dropCenterY <= sidebarRect.bottom;
+
+              if (isOverSidebar) {
+                unmapCard(card.id);
+              } else {
+                // 軸ラベル上など枠外にはみ出した場合は元の位置に戻す
+                renderMappingCanvas();
+              }
+            }
+          }
+        }
+
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
+        window.addEventListener('pointercancel', onPointerUp);
+      }
+
+      /**
+       * クリック操作でカードをマッピング中央付近へ配置
+       */
+      function placeCardInCenter(cardId) {
+        const card = cards.find(c => c.id === cardId);
+        if (!card) return;
+
+        topZIndex += 1;
+        card.mapped = true;
+        card.zIndex = topZIndex;
+
+        // 重なりを少しずらすためのランダムオフセット
+        const jitterX = (Math.random() - 0.5) * 0.14;
+        const jitterY = (Math.random() - 0.5) * 0.14;
+        card.xRatio = Math.min(Math.max(0.1, 0.42 + jitterX), 0.75);
+        card.yRatio = Math.min(Math.max(0.1, 0.42 + jitterY), 0.75);
+
+        saveToStorage();
+        renderAll();
+      }
+
+      /**
+       * 配置済みカードを一覧に戻す
+       */
+      function unmapCard(cardId) {
+        const card = cards.find(c => c.id === cardId);
+        if (!card) return;
+        card.mapped = false;
+        saveToStorage();
+        renderAll();
+      }
+
+      /**
+       * カード削除（確認アラートなし・即削除）
+       */
+      function deleteCard(cardId) {
+        cards = cards.filter(c => c.id !== cardId);
+        saveToStorage();
+        renderAll();
+      }
+
+      /**
+       * 新規カード追加（一覧の最上部に追加）
+       */
+      addCardForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = newCardTextInput.value.trim();
+        const genre = newCardGenreSelect.value;
+        if (!text) return;
+
+        topZIndex += 1;
+        const newCard = {
+          id: generateId(),
+          genre,
+          text,
+          mapped: false,
+          xRatio: 0.45,
+          yRatio: 0.45,
+          zIndex: topZIndex
+        };
+
+        // 配列の先頭に挿入して最上部に表示
+        cards.unshift(newCard);
+        newCardTextInput.value = '';
+        saveToStorage();
+        renderAll();
+        cardListContainer.scrollTop = 0;
+        showToast('新しいカードを追加しました');
+      });
+
+      /**
+       * 編集モーダルを開く
+       */
+      function openEditModal(cardId) {
+        const card = cards.find(c => c.id === cardId);
+        if (!card) return;
+
+        editCardIdInput.value = card.id;
+        editCardGenreSelect.value = card.genre;
+        editCardTextInput.value = card.text;
+
+        editModal.classList.remove('hidden');
+        editModal.classList.add('flex');
+        editCardTextInput.focus();
+      }
+
+      /**
+       * 編集モーダルを閉じる
+       */
+      function closeEditModal() {
+        editModal.classList.add('hidden');
+        editModal.classList.remove('flex');
+      }
+
+      btnCancelEdit.addEventListener('click', closeEditModal);
+      editModal.addEventListener('click', (e) => {
+        if (e.target === editModal) closeEditModal();
+      });
+
+      editCardForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = editCardIdInput.value;
+        const newGenre = editCardGenreSelect.value;
+        const newText = editCardTextInput.value.trim();
+        if (!newText) return;
+
+        const card = cards.find(c => c.id === id);
+        if (card) {
+          card.genre = newGenre;
+          card.text = newText;
+          saveToStorage();
+          renderAll();
+          showToast('カードを更新しました');
+        }
+        closeEditModal();
+      });
+
+      /**
+       * リセット機能（確認アラートなし・即座に初期状態へ戻す）
+       */
+      btnReset.addEventListener('click', () => {
+        cards = createDefaultCards();
+        topZIndex = cards.length + 1;
+        saveToStorage();
+        renderAll();
+        cardListContainer.scrollTop = 0;
+        showToast('初期状態に戻しました');
+      });
+
+      /**
+       * PNG画像として保存
+       */
+      btnExportPng.addEventListener('click', async () => {
+        const target = document.getElementById('export-capture-area');
+        if (!target) return;
+
+        btnExportPng.disabled = true;
+        const originalText = btnExportPng.innerHTML;
+        btnExportPng.textContent = '画像生成中...';
+
+        // 書き出し時に不要な操作ボタンや空ヒントを一時非表示にする
+        const cardButtons = target.querySelectorAll('[data-no-drag="true"]');
+        cardButtons.forEach(btn => (btn.style.visibility = 'hidden'));
+        const prevHintDisplay = canvasEmptyHint.style.display;
+        canvasEmptyHint.style.display = 'none';
+
+        try {
+          if (typeof html2canvas === 'function') {
+            const canvas = await html2canvas(target, {
+              backgroundColor: '#ffffff',
+              scale: 2,
+              useCORS: true,
+              logging: false
+            });
+            const dataUrl = canvas.toDataURL('image/png');
+            const link = document.createElement('a');
+            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            link.download = `欲しさ支払意思マップ_${dateStr}.png`;
+            link.href = dataUrl;
+            link.click();
+            showToast('PNG画像を保存しました');
+          } else {
+            showToast('画像書き出しライブラリの読み込みに失敗しました');
+          }
+        } catch (err) {
+          console.error('PNG Export Error:', err);
+          showToast('画像の保存中にエラーが発生しました');
+        } finally {
+          cardButtons.forEach(btn => (btn.style.visibility = 'visible'));
+          canvasEmptyHint.style.display = prevHintDisplay;
+          btnExportPng.disabled = false;
+          btnExportPng.innerHTML = originalText;
+        }
+      });
+
+      // ウィンドウリサイズ時にカード相対位置を再計算
+      window.addEventListener('resize', () => {
+        renderMappingCanvas();
+      });
+
+      // 初期化実行
+      loadFromStorage();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
